@@ -84,6 +84,7 @@
 use downcast_rs::impl_downcast;
 
 use crate::schema::Schema;
+use crate::docset::COLLECT_BLOCK_BUFFER_LEN;
 use crate::{DocId, Score, SegmentOrdinal, SegmentReader};
 
 mod count_collector;
@@ -199,11 +200,13 @@ pub(crate) fn default_collect_segment_impl<TSegmentCollector: SegmentCollector>(
         }
         (Some(alive_bitset), false) => {
             weight.for_each_no_score(reader, &mut |docs| {
-                for doc in docs.iter().cloned() {
-                    if alive_bitset.is_alive(doc) {
-                        segment_collector.collect(doc, 0.0);
-                    }
+                let mut alive_docs = [0u32; COLLECT_BLOCK_BUFFER_LEN];
+                let mut count = 0;
+                for &doc in docs {
+                    alive_docs[count] = doc;
+                    count += alive_bitset.is_alive(doc) as usize;
                 }
+                segment_collector.collect_block(&alive_docs[..count]);
             })?;
         }
         (None, true) => {
